@@ -1,6 +1,8 @@
 import { api } from '../api.js';
 import { icon, chip, emptyState } from '../ui.js';
-import { esc, fmtDate, fmtNum, relativeLabel, todayStr, gestLabel } from '../util.js';
+import {
+  esc, fmtDate, fmtNum, relativeLabel, todayStr, gestLabel, durationLabel, amountUnit,
+} from '../util.js';
 
 function hero(baby) {
   const meta = [];
@@ -185,6 +187,45 @@ function recentList(data) {
     </div>`).join('')}</div>`;
 }
 
+function feedCard(data) {
+  const f = data.feeding;
+  if (!f) return '';
+  const t = f.today;
+  const last = f.last;
+  const lastLine = last
+    ? (last.hasGap && last.gapMin != null
+      ? `距上次喂奶 <b>${esc(durationLabel(last.gapMin))}</b> · 上次 ${esc(last.time)} ${esc(last.kindLabel)}`
+      : `上次是 ${esc(fmtDate(last.date, { year: false }))} ${esc(last.time)} ${esc(last.kindLabel)}`)
+    : '还没有喂奶记录，喂完点右边记一下';
+  const parts = [];
+  if (t.minutes) parts.push(`亲喂 ${fmtNum(t.minutes)} 分`);
+  if (t.breastMl) parts.push(`母乳瓶喂 ${fmtNum(t.breastMl)} ml`);
+  if (t.formulaMl) parts.push(`配方奶 ${fmtNum(t.formulaMl)} ml`);
+  return `<div class="card">
+    <div class="card__head">
+      <div class="card__title">${icon('bottle')} 今日喂奶</div>
+      <a class="card__hint" href="#/feeding">全部记录</a>
+    </div>
+    <div class="feed-summary">
+      <div class="feed-summary__top">
+        <span class="feed-summary__big">${t.sessions} 次</span>
+        <span class="feed-summary__meta">母乳 ${t.breastSessions} · 配方奶 ${t.formulaSessions}</span>
+      </div>
+      <div class="feed-summary__meta" style="margin-top:2px">${lastLine}</div>
+      <div class="feed-summary__chips">
+        ${fmtNum(t.ml) !== '0' ? chip(`瓶喂 ${fmtNum(t.ml)} ml`, 'brand') : ''}
+        ${f.breast.minutes ? chip(`亲喂 ${fmtNum(f.breast.minutes)} 分`, 'accent') : ''}
+        ${!t.sessions ? chip('今天还没记', 'ghost') : ''}
+      </div>
+      ${parts.length ? `<div class="feed-summary__meta" style="margin-top:8px">${esc(parts.join(' · '))}</div>` : ''}
+      <div class="feed-summary__actions">
+        <a class="btn btn--sm" href="#/feeding?add=1">${icon('plus', 'icon-sm')} 记一次喂奶</a>
+        <a class="btn btn--ghost btn--sm" href="#/feeding">查看明细</a>
+      </div>
+    </div>
+  </div>`;
+}
+
 export async function renderOverview(ctx) {
   const { baby } = ctx;
   const data = await api.get(`/babies/${baby.id}/overview`);
@@ -204,6 +245,7 @@ export async function renderOverview(ctx) {
     ${hero(data.baby)}
     ${pregnancyCard(data.baby)}
     ${stats(data)}
+    ${baby.isBorn ? feedCard(data) : ''}
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:18px;margin-top:18px">
       <div class="card">
         <div class="card__head">

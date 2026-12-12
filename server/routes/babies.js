@@ -8,6 +8,7 @@ const config = require('../config');
 const auth = require('../auth');
 const { wrap, fail, str, num, date, intId } = require('../lib/http');
 const D = require('../lib/dates');
+const F = require('../lib/feedings');
 const { generateSchedule, reschedule, decorate } = require('../lib/vaccines');
 
 const router = express.Router();
@@ -223,6 +224,23 @@ router.get('/:id/overview', wrap(async (req, res) => {
   for (const g of recentGrowth) recent.push({ kind: 'growth', date: g.measured_on, title: '成长测量', id: g.id });
   recent.sort((a, b) => (a.date < b.date ? 1 : -1));
 
+  // 今日喂奶 + 距上次多久（ml 与分钟分开算，不混加）
+  const feedView = await F.dayView(id, today, today);
+  const feeding = {
+    today: feedView.day.stats,
+    week: feedView.weekTotal,
+    last: feedView.last,
+    breast: {
+      sessions: feedView.day.stats.breastSessions,
+      ml: feedView.day.stats.breastMl,
+      minutes: feedView.day.stats.minutes,
+    },
+    formula: {
+      sessions: feedView.day.stats.formulaSessions,
+      ml: feedView.day.stats.formulaMl,
+    },
+  };
+
   res.json({
     baby: serialize(baby),
     today,
@@ -235,6 +253,7 @@ router.get('/:id/overview', wrap(async (req, res) => {
     },
     lastGrowth,
     upcomingEvents,
+    feeding,
     recent: recent.slice(0, 6),
   });
 }));
@@ -244,14 +263,15 @@ router.get('/:id/export', wrap(async (req, res) => {
   const id = intId(req.params.id);
   const baby = id && await one('SELECT * FROM babies WHERE id = ?', [id]);
   if (!baby) return fail(res, 404, '宝宝不存在');
-  const [prenatal, vaccinations, growth, events] = await Promise.all([
+  const [prenatal, vaccinations, growth, events, feedings] = await Promise.all([
     q('SELECT * FROM prenatal_visits WHERE baby_id = ? ORDER BY visit_date', [id]),
     q('SELECT * FROM vaccinations WHERE baby_id = ? ORDER BY planned_date', [id]),
     q('SELECT * FROM growth_records WHERE baby_id = ? ORDER BY measured_on', [id]),
     q('SELECT * FROM events WHERE baby_id = ? ORDER BY event_date', [id]),
+    q('SELECT * FROM feedings WHERE baby_id = ? ORDER BY fed_at, id', [id]),
   ]);
   res.setHeader('Content-Disposition', `attachment; filename="babybook-${id}-${D.todayStr()}.json"`);
-  res.json({ exportedAt: new Date().toISOString(), baby, prenatal, vaccinations, growth, events });
+  res.json({ exportedAt: new Date().toISOString(), baby, prenatal, vaccinations, growth, events, feedings });
 }));
 
 module.exports = router;

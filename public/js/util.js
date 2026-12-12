@@ -102,6 +102,40 @@ export function fmtDateInput(s) {
   return s ? String(s).slice(0, 10) : '';
 }
 
+/** 按 Asia/Shanghai 取某天的日期与时刻：{ date: 'YYYY-MM-DD', time: 'HH:mm' } */
+export function nowParts(ts = Date.now()) {
+  const fmt = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  });
+  const p = {};
+  for (const part of fmt.formatToParts(new Date(ts))) p[part.type] = part.value;
+  return { date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}` };
+}
+
+/** 「YYYY-MM-DD HH:mm」→ 毫秒；非法返回 NaN */
+export function dateTimeMs(s) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(String(s || ''));
+  if (!m) return NaN;
+  return Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4] - 8, +m[5]);
+}
+
+/** 人话时长：215 → 3 小时 35 分 */
+export function durationLabel(minutes) {
+  if (minutes == null || !Number.isFinite(Number(minutes))) return '';
+  const total = Math.max(0, Math.round(Number(minutes)));
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  if (h && m) return `${h} 小时 ${m} 分`;
+  if (h) return `${h} 小时`;
+  return `${m} 分`;
+}
+
+/** 奶量的单位文字 */
+export function amountUnit(unit) {
+  return unit === 'min' ? '分钟' : 'ml';
+}
+
 export function debounce(fn, wait = 250) {
   let timer;
   return (...args) => {

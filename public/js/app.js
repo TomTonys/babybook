@@ -5,6 +5,7 @@ import { renderOverview } from './views/overview.js';
 import { renderVaccines } from './views/vaccines.js';
 import { renderPrenatal } from './views/prenatal.js';
 import { renderGrowth } from './views/growth.js';
+import { renderFeeding } from './views/feeding.js';
 import { renderSettings } from './views/settings.js';
 import { renderAi } from './views/ai.js';
 
@@ -12,6 +13,7 @@ const app = document.getElementById('app');
 
 const NAV = [
   { key: 'overview', hash: '#/', label: '概览', icon: 'home' },
+  { key: 'feeding', hash: '#/feeding', label: '喂奶', icon: 'bottle' },
   { key: 'vaccines', hash: '#/vaccines', label: '疫苗', icon: 'syringe' },
   { key: 'prenatal', hash: '#/prenatal', label: '产检', icon: 'heart' },
   { key: 'growth', hash: '#/growth', label: '成长', icon: 'chart' },
@@ -21,6 +23,7 @@ const NAV = [
 
 const VIEWS = {
   overview: renderOverview,
+  feeding: renderFeeding,
   vaccines: renderVaccines,
   prenatal: renderPrenatal,
   growth: renderGrowth,
@@ -35,9 +38,17 @@ function currentRoute() {
   return VIEWS[hash] ? hash : 'overview';
 }
 
-function go(hash) {
-  if (location.hash === hash) return;
-  location.hash = hash;
+/** 带参数跳转：go('#/feeding', { add: 1 }) → #/feeding?add=1 */
+function go(hash, query) {
+  const target = query ? `${hash}?${new URLSearchParams(query).toString()}` : hash;
+  if (location.hash === target) return;
+  location.hash = target;
+}
+
+/** 读取当前 hash 里的查询参数 */
+function routeQuery() {
+  const idx = location.hash.indexOf('?');
+  return new URLSearchParams(idx < 0 ? '' : location.hash.slice(idx + 1));
 }
 
 function avatar(baby, cls = '') {
@@ -249,6 +260,7 @@ async function renderRoute() {
       babies: state.babies,
       user: state.user,
       go,
+      query: routeQuery(),
       reload: async () => {
         await loadBabies();
         updateShellMeta();

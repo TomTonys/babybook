@@ -5,6 +5,8 @@
  */
 const { q, one } = require('../db');
 const D = require('./dates');
+const T = require('./times');
+const F = require('./feedings');
 const { decorate } = require('./vaccines');
 
 /** 模块定义：key 用于设置存储，tools 列出该模块放开的工具名 */
@@ -13,6 +15,7 @@ const MODULES = {
   prenatal: { label: '产检记录', tools: ['list_prenatal_visits'] },
   vaccines: { label: '疫苗接种', tools: ['get_vaccination_status', 'get_vaccine_detail'] },
   growth: { label: '成长测量', tools: ['get_growth_records'] },
+  feeding: { label: '喂奶记录', tools: ['get_feeding_summary'] },
   events: { label: '待办提醒', tools: ['list_events'] },
 };
 
@@ -23,6 +26,7 @@ const TOOL_LABELS = {
   get_vaccination_status: '疫苗进度',
   get_vaccine_detail: '疫苗明细',
   get_growth_records: '成长测量',
+  get_feeding_summary: '喂奶记录',
   list_events: '待办事项',
 };
 
@@ -106,6 +110,22 @@ const DEFS = {
         properties: {
           baby_id: BABY_ID_PARAM.properties.baby_id,
           limit: { type: 'integer', description: '最多返回几条，默认 30（取最近）' },
+        },
+        additionalProperties: false,
+      },
+    },
+  },
+  get_feeding_summary: {
+    type: 'function',
+    function: {
+      name: 'get_feeding_summary',
+      description: '喂奶记录汇总：今天几次、多少毫升、母乳/配方奶各几次，近 7 天每天的次数与总量，距上次喂奶多久，以及最近若干条明细。母乳亲喂记为分钟，瓶喂记为毫升，两者不混加。',
+      parameters: {
+        type: 'object',
+        properties: {
+          baby_id: BABY_ID_PARAM.properties.baby_id,
+          date: { type: 'string', description: '看哪一天，YYYY-MM-DD；不填为今天' },
+          limit: { type: 'integer', description: '明细最多返回几条，默认 10' },
         },
         additionalProperties: false,
       },
@@ -263,6 +283,44 @@ const EXECUTORS = {
       头围cm: r.head_cm != null ? Number(r.head_cm) : null,
       备注: r.note || null,
     }));
+  },
+
+  async get_feeding_summary(babyId, args) {
+    const baby = await resolveBabyId(babyId, args);
+    const today = D.todayStr();
+    const day = args && typeof args.date === 'string' && D.isDate(args.date) ? args.date : today;
+    const limit = Math.min(50, Math.max(1, Number(args && args.limit) || 10));
+    const view = await F.dayView(baby.id, day > today ? today : day, today);
+    const s = view.day.stats;
+    const fmtItem = (r) => `${r.fed_at} ${F.KIND_LABEL[r.kind]}${r.amount ? ` ${r.amount}${r.unit === 'min' ? '分钟' : 'ml'}` : ''}${r.note ? `（${r.note}）` : ''}`;
+    return {
+      宝宝: baby.nickname || baby.name,
+      查询日期: view.day.date,
+      今天: {
+        次数: s.sessions,
+        母乳次数: s.breastSessions,
+        配方奶次数: s.formulaSessions,
+        瓶喂毫升: s.ml,
+        其中母乳挤出的毫升: s.breastMl,
+        其中配方奶毫升: s.formulaMl,
+        亲喂总分钟: s.minutes,
+      },
+      距上次喂奶: view.last && view.last.hasGap
+        ? `${T.durationLabel(view.last.gapMin)}（上次 ${view.last.fed_at} ${view.last.kindLabel}）`
+        : (view.last ? `上次在 ${view.last.fed_at}` : '没有记录'),
+      近7天: view.week.map((d) => ({
+        日期: d.date,
+        次数: d.sessions,
+        毫升: d.ml,
+        亲喂分钟: d.minutes,
+      })),
+      近7天合计: {
+        次数: view.weekTotal.sessions,
+        瓶喂毫升: view.weekTotal.ml,
+        亲喂总分钟: view.weekTotal.minutes,
+      },
+      最近明细: view.day.items.slice(0, limit).map(fmtItem),
+    };
   },
 
   async list_events(babyId, args) {

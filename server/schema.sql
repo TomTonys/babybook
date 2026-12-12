@@ -116,6 +116,20 @@ CREATE TABLE IF NOT EXISTS growth_records (
   CONSTRAINT fk_growth_baby FOREIGN KEY (baby_id) REFERENCES babies (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS feedings (
+  id         INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  baby_id    INT UNSIGNED NOT NULL,
+  kind       ENUM('breast','formula') NOT NULL DEFAULT 'formula' COMMENT '母乳 / 配方奶',
+  amount     DECIMAL(6,1) NOT NULL DEFAULT 0 COMMENT '奶量；0 表示没填',
+  unit       ENUM('ml','min') NOT NULL DEFAULT 'ml' COMMENT '毫升（瓶喂）/ 分钟（亲喂）',
+  fed_at     DATETIME     NOT NULL COMMENT '喂养时间，按 Asia/Shanghai',
+  note       VARCHAR(255) NOT NULL DEFAULT '',
+  created_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_feedings_baby_time (baby_id, fed_at),
+  CONSTRAINT fk_feedings_baby FOREIGN KEY (baby_id) REFERENCES babies (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS events (
   id         INT UNSIGNED NOT NULL AUTO_INCREMENT,
   baby_id    INT UNSIGNED NOT NULL,

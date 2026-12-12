@@ -44,6 +44,7 @@ app.use('/api', require('./routes/vaccines'));
 app.use('/api', require('./routes/prenatal'));
 app.use('/api', require('./routes/growth'));
 app.use('/api', require('./routes/events'));
+app.use('/api', require('./routes/feedings'));
 app.use('/api', require('./routes/ai'));
 
 app.use('/api', (req, res) => res.status(404).json({ error: '接口不存在' }));

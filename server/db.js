@@ -44,8 +44,27 @@ async function migrate() {
   });
   try {
     await conn.query(schema);
+    await upgrade(conn);
   } finally {
     await conn.end();
+  }
+}
+
+/**
+ * 老库补字段：CREATE TABLE IF NOT EXISTS 不会改已存在的表，
+ * 之后新增的列在这里按需补上（已有一律跳过，可重复执行）。
+ */
+async function upgrade(conn) {
+  const patches = [
+    // [表名, 列名, 列定义]
+  ];
+  for (const [table, column, ddl] of patches) {
+    const [rows] = await conn.query(
+      `SELECT COUNT(*) AS n FROM information_schema.COLUMNS
+        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?`,
+      [table, column],
+    );
+    if (!rows[0] || !rows[0].n) await conn.query(`ALTER TABLE ${table} ADD COLUMN ${column} ${ddl}`);
   }
 }
 
