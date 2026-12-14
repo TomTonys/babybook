@@ -69,7 +69,6 @@ function pregnancyCard(baby) {
 function stats(data) {
   const v = data.vaccine;
   const pct = v.total ? Math.round((v.done / v.total) * 100) : 0;
-  const nextPrenatal = data.prenatal.nextVisitDate;
   const growth = data.lastGrowth;
   return `<div class="stats">
     <div class="stat ${v.overdue ? 'stat--warn' : 'stat--ok'}">
@@ -83,17 +82,42 @@ function stats(data) {
       <div class="stat__value">${v.overdue}<small>剂</small></div>
       <div class="stat__sub">${v.overdue ? '建议尽快联系接种门诊' : '没有逾期，很棒'}</div>
     </div>
-    <div class="stat">
-      <div class="stat__label">${icon('heart', 'icon-sm')} ${data.baby.isBorn ? '产检记录' : '下次产检'}</div>
-      <div class="stat__value" style="font-size:${nextPrenatal && !data.baby.isBorn ? '20px' : '26px'}">${nextPrenatal && !data.baby.isBorn ? esc(fmtDate(nextPrenatal, { year: false })) : `${data.prenatal.count}<small>次</small>`}</div>
-      <div class="stat__sub">${nextPrenatal && !data.baby.isBorn ? `还有 ${Math.max(0, (new Date(nextPrenatal) - new Date(todayStr())) / 86400000)} 天` : data.baby.isBorn ? '孕期记录已归档' : '还没有预约下次'}</div>
-    </div>
+    ${data.baby.isBorn ? feedingStat(data) : prenatalStat(data)}
     <div class="stat">
       <div class="stat__label">${icon('ruler', 'icon-sm')} 最近测量</div>
       <div class="stat__value">${growth && growth.weight_kg ? fmtNum(growth.weight_kg, 2) : '—'}<small>kg</small></div>
       <div class="stat__sub">${growth ? `${esc(fmtDate(growth.measured_on, { year: false }))}${growth.height_cm ? ` · ${fmtNum(growth.height_cm)} cm` : ''}` : '还没有测量记录'}</div>
     </div>
   </div>`;
+}
+
+/** 孕期：下次产检 */
+function prenatalStat(data) {
+  const next = data.prenatal.nextVisitDate;
+  return `<div class="stat">
+      <div class="stat__label">${icon('heart', 'icon-sm')} 下次产检</div>
+      <div class="stat__value" style="font-size:${next ? '20px' : '26px'}">${next ? esc(fmtDate(next, { year: false })) : `${data.prenatal.count}<small>次</small>`}</div>
+      <div class="stat__sub">${next ? `还有 ${Math.max(0, (new Date(next) - new Date(todayStr())) / 86400000)} 天` : '还没有预约下次'}</div>
+    </div>`;
+}
+
+/** 已出生：今日喂奶（孕期记录已归档，这一格换成每天都要看的） */
+function feedingStat(data) {
+  const f = data.feeding;
+  if (!f) {
+    return `<div class="stat"><div class="stat__label">${icon('bottle', 'icon-sm')} 今日喂奶</div>
+      <div class="stat__value">—</div><div class="stat__sub">还没有记录</div></div>`;
+  }
+  const t = f.today;
+  const last = f.last;
+  const sub = t.sessions === 0
+    ? (last ? `今天还没记 · 上次 ${esc(durationLabel(last.gapMin))}前` : '今天还没记')
+    : `母乳 ${t.breastSessions} · 配方奶 ${t.formulaSessions}${t.minutes ? ` · 亲喂 ${fmtNum(t.minutes)} 分` : ''}`;
+  return `<a class="stat stat--link" href="#/feeding">
+      <div class="stat__label">${icon('bottle', 'icon-sm')} 今日喂奶</div>
+      <div class="stat__value">${t.sessions}<small>次</small></div>
+      <div class="stat__sub">${sub}</div>
+    </a>`;
 }
 
 function todoList(data) {
