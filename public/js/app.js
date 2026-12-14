@@ -11,15 +11,26 @@ import { renderAi } from './views/ai.js';
 
 const app = document.getElementById('app');
 
+const state = { user: null, babies: [], baby: null, route: 'overview' };
+
+/**
+ * 导航显隐。
+ * 每条可加 autoHide：({ baby }) => 布尔，表示「按当前情况自动隐藏」；
+ * 用户在设置页拨的开关（localStorage）优先级更高，能强制显示/隐藏。
+ * 概览、设置不让关，关了就回不到设置页。
+ */
 const NAV = [
-  { key: 'overview', hash: '#/', label: '概览', icon: 'home' },
-  { key: 'feeding', hash: '#/feeding', label: '喂奶', icon: 'bottle' },
-  { key: 'vaccines', hash: '#/vaccines', label: '疫苗', icon: 'syringe' },
-  { key: 'prenatal', hash: '#/prenatal', label: '产检', icon: 'heart' },
-  { key: 'growth', hash: '#/growth', label: '成长', icon: 'chart' },
+  { key: 'overview', hash: '#/', label: '概览', icon: 'home', locked: true },
+  { key: 'feeding', hash: '#/feeding', label: '喂奶', icon: 'bottle', autoHide: ({ baby }) => !baby.isBorn },
+  { key: 'vaccines', hash: '#/vaccines', label: '疫苗', icon: 'syringe', autoHide: ({ baby }) => !baby.isBorn },
+  // 宝宝出生后默认收起产检；孕期则默认显示
+  { key: 'prenatal', hash: '#/prenatal', label: '产检', icon: 'heart', autoHide: ({ baby }) => baby.isBorn },
+  { key: 'growth', hash: '#/growth', label: '成长', icon: 'chart', autoHide: ({ baby }) => !baby.isBorn },
   { key: 'ai', hash: '#/ai', label: 'AI 助手', icon: 'sparkle' },
-  { key: 'settings', hash: '#/settings', label: '设置', icon: 'settings' },
+  { key: 'settings', hash: '#/settings', label: '设置', icon: 'settings', locked: true },
 ];
+
+const NAV_STORE = 'bb_nav';
 
 const VIEWS = {
   overview: renderOverview,
@@ -31,7 +42,50 @@ const VIEWS = {
   settings: renderSettings,
 };
 
-const state = { user: null, babies: [], baby: null, route: 'overview' };
+/** 用户手动开关：{ prenatal: true/false }，没设过就按自动规则 */
+function navOverrides() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(NAV_STORE) || '{}');
+    return raw && typeof raw === 'object' ? raw : {};
+  } catch {
+    return {};
+  }
+}
+
+function setNavOverride(key, visible) {
+  const all = navOverrides();
+  all[key] = Boolean(visible);
+  localStorage.setItem(NAV_STORE, JSON.stringify(all));
+}
+
+/** 是否显示：手动设置优先，否则按 autoHide 规则 */
+function navVisible(item, ctx) {
+  if (item.locked) return true;
+  const manual = navOverrides()[item.key];
+  if (typeof manual === 'boolean') return manual;
+  return item.autoHide ? !item.autoHide(ctx) : true;
+}
+
+function visibleNav() {
+  const ctx = { baby: state.baby };
+  return NAV.filter((item) => navVisible(item, ctx));
+}
+
+/** 设置页用：列出可开关的项及当前生效状态 */
+function navSettings() {
+  const ctx = { baby: state.baby };
+  return NAV.filter((item) => !item.locked).map((item) => {
+    const manual = navOverrides()[item.key];
+    return {
+      key: item.key,
+      label: item.label,
+      icon: item.icon,
+      visible: navVisible(item, ctx),
+      manual: typeof manual === 'boolean' ? manual : null,
+      autoVisible: item.autoHide ? !item.autoHide(ctx) : true,
+    };
+  });
+}
 
 function currentRoute() {
   const hash = location.hash.replace(/^#\/?/, '').split('?')[0];
@@ -173,7 +227,7 @@ function shellHtml() {
           <select id="baby-select"></select>
         </div>
         <nav class="nav">
-          ${NAV.map((n) => `<a href="${n.hash}" data-key="${n.key}">${icon(n.icon)}<span>${n.label}</span></a>`).join('')}
+          ${visibleNav().map(navLink).join('')}
         </nav>
         <div class="sidebar__foot">
           <div class="user-line"><span class="dot"></span><span>${esc(state.user.displayName || state.user.username)}</span></div>
@@ -185,11 +239,28 @@ function shellHtml() {
         <div class="container" id="view"></div>
       </main>
       <nav class="tabbar">
-        ${NAV.map((n) => `<a href="${n.hash}" data-key="${n.key}">${icon(n.icon)}<span>${n.label}</span></a>`).join('')}
+        ${visibleNav().map(navLink).join('')}
       </nav>
     </div>`;
 
   // mobile-top 只渲染骨架，内容随后填充
+}
+
+function navLink(n) {
+  return `<a href="${n.hash}" data-key="${n.key}">${icon(n.icon)}<span>${n.label}</span></a>`;
+}
+
+/** 重新渲染侧栏和底栏的导航项（切宝宝、改设置后调用） */
+function renderNav() {
+  const html = visibleNav().map(navLink).join('');
+  document.querySelectorAll('.nav, .tabbar').forEach((box) => { box.innerHTML = html; });
+  markActive();
+}
+
+function markActive() {
+  document.querySelectorAll('.nav a, .tabbar a').forEach((a) => {
+    a.classList.toggle('active', a.dataset.key === state.route);
+  });
 }
 
 function updateShellMeta() {
@@ -200,6 +271,7 @@ function updateShellMeta() {
       `<option value="${b.id}" ${baby && b.id === baby.id ? 'selected' : ''}>${esc(b.nickname || b.name)}${b.isBorn ? '' : '（孕期中）'}</option>`
     )).join('');
   }
+  renderNav();
   const top = document.getElementById('mobile-top');
   if (top && baby) {
     top.innerHTML = `
@@ -248,9 +320,12 @@ function shell() {
 
 async function renderRoute() {
   state.route = currentRoute();
-  document.querySelectorAll('.nav a, .tabbar a').forEach((a) => {
-    a.classList.toggle('active', a.dataset.key === state.route);
-  });
+  // 当前页被用户关掉时，别让人卡在一个进不去的页面上
+  if (VIEWS[state.route] && !visibleNav().some((n) => n.key === state.route)) {
+    state.route = 'overview';
+    location.replace('#/');
+  }
+  markActive();
   const view = document.getElementById('view');
   if (!view) return;
   view.innerHTML = `<div class="card" style="padding:40px;text-align:center;color:var(--muted)">加载中…</div>`;
@@ -261,6 +336,16 @@ async function renderRoute() {
       user: state.user,
       go,
       query: routeQuery(),
+      // 设置页用来画导航开关
+      navItems: () => navSettings(),
+      setNavVisible: (key, visible) => {
+        setNavOverride(key, visible);
+        renderNav();
+      },
+      resetNav: () => {
+        localStorage.removeItem(NAV_STORE);
+        renderNav();
+      },
       reload: async () => {
         await loadBabies();
         updateShellMeta();

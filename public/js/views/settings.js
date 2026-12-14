@@ -67,6 +67,8 @@ function openBabyForm(ctx, baby = null) {
 
 export async function renderSettings(ctx) {
   const { baby, babies, user } = ctx;
+  const navItems = typeof ctx.navItems === 'function' ? ctx.navItems() : [];
+  const autoNote = baby.isBorn ? '宝宝已出生，产检默认收起' : '孕期中，产检默认显示';
   const el = document.createElement('div');
   el.innerHTML = `
     <div class="page-head">
@@ -102,6 +104,27 @@ export async function renderSettings(ctx) {
           <div id="events-list"></div>
           <button class="btn btn--ghost btn--block" style="margin-top:12px" id="add-event">${icon('plus', 'icon-sm')} 加一条</button>
         </div>
+
+        <div class="card">
+          <div class="card__head">
+            <div class="card__title">${icon('settings')} 页面显示</div>
+            <div class="card__hint">${esc(autoNote)}</div>
+          </div>
+          <p style="font-size:12.5px;color:var(--muted);margin-bottom:6px">关掉的页面会从左侧菜单和手机底栏消失，数据都还在，随时可以打开。</p>
+          <div class="nav-toggle" id="nav-toggle">
+            ${navItems.map((n) => `
+              <label class="nav-toggle__row" data-nav="${esc(n.key)}">
+                <span class="nav-toggle__icon">${icon(n.icon)}</span>
+                <span class="grow">
+                  <b>${esc(n.label)}</b>
+                  <i>${n.manual === null ? (n.autoVisible ? '按当前情况自动显示' : '按当前情况自动隐藏') : (n.manual ? '你手动设为显示' : '你手动设为隐藏')}</i>
+                </span>
+                <input type="checkbox" ${n.visible ? 'checked' : ''} />
+                <span class="switch" aria-hidden="true"></span>
+              </label>`).join('')}
+          </div>
+          <button class="btn btn--ghost btn--sm" style="margin-top:12px" id="nav-reset">恢复默认</button>
+        </div>
       </div>
 
       <div style="display:flex;flex-direction:column;gap:18px;min-width:0">
@@ -131,6 +154,24 @@ export async function renderSettings(ctx) {
         </div>
       </div>
     </div>`;
+
+  // 页面显示开关
+  el.querySelectorAll('.nav-toggle__row').forEach((row) => {
+    row.querySelector('input[type="checkbox"]').addEventListener('change', (e) => {
+      if (typeof ctx.setNavVisible !== 'function') return;
+      const key = row.dataset.nav;
+      ctx.setNavVisible(key, e.target.checked);
+      toast(e.target.checked ? '已显示' : '已隐藏', 'ok');
+      ctx.reload(); // 重画，把「按当前情况自动…」更新成「你手动设为…」
+    });
+  });
+  el.querySelector('#nav-reset')?.addEventListener('click', async () => {
+    if (typeof ctx.resetNav !== 'function') return;
+    if (!(await confirmDialog('把所有页面的显示开关恢复成自动？', { confirmText: '恢复', danger: false }))) return;
+    ctx.resetNav();
+    toast('已恢复默认');
+    ctx.reload();
+  });
 
   // 档案操作
   el.querySelectorAll('[data-action="edit"]').forEach((btn) => {
