@@ -29,6 +29,8 @@ async function openAiSettings(onSaved) {
         placeholder: config.hasKey ? `已保存 ${config.keyMask}（留空不修改）` : 'sk-…',
         autocomplete: 'new-password' })}
       ${field({ label: '模型名', name: 'model', required: true, value: config.model, placeholder: '如 deepseek-chat / gpt-4o-mini' })}
+      ${field({ label: '识图模型（可选）', name: 'visionModel', value: config.visionModel || '', placeholder: '留空 = 用上面的模型',
+        hint: '喂奶「图片识别」用的模型，需支持看图片；和对话模型不是同一个时填这里' })}
       ${field({ label: '回答风格', name: 'mode', type: 'select', value: config.mode, options: [
         { value: 'auto', label: '自动（推荐）' },
         { value: 'tools', label: '工具调用（函数调用）' },
@@ -64,6 +66,7 @@ async function openAiSettings(onSaved) {
             baseUrl: data.baseUrl,
             apiKey: data.apiKey || undefined,
             model: data.model,
+            visionModel: data.visionModel || '',
             mode: data.mode,
             temperature: data.temperature,
             modules,
@@ -96,6 +99,7 @@ async function openAiSettings(onSaved) {
         baseUrl: data.baseUrl,
         apiKey: data.apiKey || undefined,
         model: data.model,
+        visionModel: data.visionModel || '',
         mode: data.mode,
         temperature: data.temperature,
         modules,

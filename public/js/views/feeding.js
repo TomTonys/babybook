@@ -265,6 +265,246 @@ function listHtml(items) {
   </div>`;
 }
 
+/* ── 图片识别 ─────────────────────────────────────────── */
+function readFileAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const fr = new FileReader();
+    fr.onload = () => resolve(fr.result);
+    fr.onerror = () => reject(new Error('读取图片失败'));
+    fr.readAsDataURL(file);
+  });
+}
+
+/** 把图片缩到最长边 1600px，转成 JPEG data URL（减小上传体积、提高识别稳定性） */
+async function shrinkImage(file, maxSide = 1600) {
+  const dataUrl = await readFileAsDataUrl(file);
+  const img = new Image();
+  await new Promise((resolve, reject) => {
+    img.onload = resolve;
+    img.onerror = () => reject(new Error('图片打不开'));
+    img.src = dataUrl;
+  });
+  const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+  const w = Math.round(img.width * scale);
+  const h = Math.round(img.height * scale);
+  const canvas = document.createElement('canvas');
+  canvas.width = w; canvas.height = h;
+  canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+  return canvas.toDataURL('image/jpeg', 0.92);
+}
+
+/**
+ * 图片识别弹窗：选图 → 识别 → 确认/修改列表 → 批量添加到今天
+ */
+function openRecognize(ctx, date) {
+  const targetDate = date || todayStr();
+  const state = { image: null, preview: '', items: [], busy: false };
+
+  const rowHtml = (it, i) => `
+    <div class="rec-row" data-i="${i}">
+      <div class="rec-row__main">
+        <div class="rec-row__fields">
+          <label>时间 <input type="time" data-f="time" value="${esc(it.time || '')}" /></label>
+          <select data-f="kind">
+            <option value="breast" ${it.kind === 'breast' ? 'selected' : ''}>母乳</option>
+            <option value="formula" ${it.kind === 'formula' ? 'selected' : ''}>配方奶</option>
+          </select>
+          <select data-f="unit">
+            <option value="min" ${it.unit === 'min' ? 'selected' : ''}>分钟</option>
+            <option value="ml" ${it.unit === 'ml' ? 'selected' : ''}>毫升</option>
+          </select>
+          <input type="number" data-f="amount" step="1" min="0" value="${it.amount ?? ''}" placeholder="奶量" />
+        </div>
+        <div class="rec-row__note">${it.note ? `备注：${esc(it.note)}` : ''}</div>
+      </div>
+      <button type="button" class="icon-btn" data-del="${i}" aria-label="删掉这条">${icon('x', 'icon-sm')}</button>
+    </div>`;
+
+  const modal = openModal({
+    title: `图片识别喂奶 ${targetDate === todayStr() ? '（今日）' : `（${fmtDate(targetDate)}）`}`,
+    subtitle: '选一张喂奶记录截图或奶瓶照片，AI 读出时间和奶量，确认后一键批量添加',
+    body: `
+      <div class="rec-upload">
+        <input type="file" id="rec-file" accept="image/png,image/jpeg,image/webp" hidden />
+        <label class="rec-drop" id="rec-drop" for="rec-file">
+          <div class="rec-drop__icon">${icon('camera', 'icon-lg')}</div>
+          <b>点这里选图片，或把图片拖进来</b>
+          <span>截图、手写记录、奶瓶刻度都行</span>
+        </label>
+        <div class="rec-preview" id="rec-preview" hidden>
+          <img id="rec-preview-img" alt="" />
+          <div class="rec-preview__side">
+            <button type="button" class="btn btn--soft btn--sm" id="rec-go">${icon('sparkle', 'icon-sm')} 开始识别</button>
+            <button type="button" class="btn btn--ghost btn--sm" id="rec-again">换一张图</button>
+          </div>
+        </div>
+        <div class="rec-status" id="rec-status"></div>
+      </div>
+      <div class="rec-result" id="rec-result" hidden>
+        <div class="rec-result__head">
+          <b>识别结果</b>
+          <span>确认或修改后，点下面的按钮一次性记到${targetDate === todayStr() ? '今天' : fmtDate(targetDate)}</span>
+        </div>
+        <div id="rec-rows"></div>
+        <button type="button" class="btn btn--ghost btn--sm" id="rec-add-row">${icon('plus', 'icon-sm')} 手动加一条</button>
+      </div>`,
+    hideSubmit: true,
+    confirmText: '',
+  });
+
+  const { form } = modal;
+  const fileInput = form.querySelector('#rec-file');
+  const drop = form.querySelector('#rec-drop');
+  const previewBox = form.querySelector('#rec-preview');
+  const previewImg = form.querySelector('#rec-preview-img');
+  const statusEl = form.querySelector('#rec-status');
+  const resultBox = form.querySelector('#rec-result');
+  const rowsEl = form.querySelector('#rec-rows');
+
+  function setStatus(text, tone = '') {
+    statusEl.textContent = text || '';
+    statusEl.className = `rec-status ${tone ? `rec-status--${tone}` : ''}`;
+  }
+
+  function paintRows() {
+    rowsEl.innerHTML = state.items.length
+      ? state.items.map(rowHtml).join('')
+      : '<div class="rec-empty">没识别出记录，可以手动加一条，或换张更清晰的图。</div>';
+    resultBox.hidden = !state.items.length;
+    form.querySelectorAll('.rec-row').forEach((row) => {
+      const it = state.items[Number(row.dataset.i)];
+      row.querySelectorAll('[data-f]').forEach((input) => {
+        input.addEventListener('input', () => {
+          it[input.dataset.f] = input.dataset.f === 'amount' ? Number(input.value) || 0 : input.value;
+          if (input.dataset.f === 'unit') {
+            // 换单位时奶量上限跟着变
+            const amt = row.querySelector('[data-f="amount"]');
+            amt.max = it.unit === 'min' ? 240 : 500;
+          }
+        });
+      });
+      row.querySelector('[data-del]').addEventListener('click', () => {
+        state.items.splice(Number(row.dataset.del), 1);
+        paintRows();
+      });
+    });
+  }
+
+  async function handleFile(file) {
+    if (!file) return;
+    if (!/^image\//.test(file.type)) { toast('请选择图片文件', 'error'); return; }
+    setStatus('处理图片…');
+    try {
+      state.image = await shrinkImage(file);
+      state.preview = state.image;
+      previewImg.src = state.image;
+      previewBox.hidden = false;
+      drop.hidden = true;
+      setStatus('图片已就绪，点「开始识别」');
+      syncFooter();
+    } catch (err) {
+      setStatus(err.message, 'error');
+    }
+  }
+
+  function syncFooter() {
+    const foot = form.querySelector('.modal__foot');
+    if (!foot) return;
+    foot.classList.add('rec-foot-wrap');
+    let hint = foot.querySelector('#rec-hint');
+    let batchBtn = foot.querySelector('#rec-batch');
+    if (!hint) {
+      hint = document.createElement('span');
+      hint.className = 'rec-foot__hint';
+      hint.id = 'rec-hint';
+      foot.insertBefore(hint, foot.firstChild);
+    }
+    if (!batchBtn) {
+      batchBtn = document.createElement('button');
+      batchBtn.type = 'button';
+      batchBtn.className = 'btn';
+      batchBtn.id = 'rec-batch';
+      batchBtn.textContent = '批量添加到今天';
+      batchBtn.disabled = true;
+      batchBtn.addEventListener('click', batchAdd);
+      foot.appendChild(batchBtn);
+    }
+    batchBtn.disabled = !state.items.length;
+    hint.textContent = state.items.length ? `共 ${state.items.length} 条` : '';
+  }
+
+  async function recognizeNow() {
+    if (!state.image || state.busy) return;
+    state.busy = true;
+    setStatus('AI 正在识别图片…');
+    try {
+      const r = await api.post(`/babies/${ctx.baby.id}/feedings/recognize`, { image: state.image, date: targetDate });
+      state.items = (r.items || []).map((it) => ({
+        ...it,
+        time: it.time || '',
+        // 识别出来的时间按目标日期补全
+        date: targetDate,
+      }));
+      paintRows();
+      setStatus(state.items.length ? `识别出 ${state.items.length} 条，检查一下再添加` : '没识别出喂奶记录，换个更清楚的图，或手动加一条', state.items.length ? '' : 'warn');
+    } catch (err) {
+      setStatus(err.message || '识别失败', 'error');
+    } finally {
+      state.busy = false;
+      syncFooter();
+    }
+  }
+
+  async function batchAdd() {
+    if (!state.items.length) return;
+    const missing = state.items.findIndex((it) => !/^\d{2}:\d{2}$/.test(String(it.time || '')));
+    if (missing >= 0) {
+      setStatus(`第 ${missing + 1} 条还没填时间，补一下再添加`, 'error');
+      form.querySelectorAll('.rec-row')[missing]?.querySelector('[data-f="time"]')?.focus();
+      return;
+    }
+    const items = state.items.map((it) => ({
+      kind: it.kind,
+      unit: it.unit,
+      amount: it.amount,
+      fed_at: `${targetDate} ${it.time}`,
+      note: it.note || '',
+    }));
+    try {
+      const r = await api.post(`/babies/${ctx.baby.id}/feedings/batch`, { items });
+      modal.close();
+      await ctx.reload();
+      toast(`已添加 ${r.inserted} 条喂奶记录`, 'ok');
+    } catch (err) {
+      setStatus(err.message || '添加失败', 'error');
+    }
+  }
+
+  fileInput.addEventListener('change', (e) => handleFile(e.target.files[0]));
+  form.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('is-drag'); });
+  form.addEventListener('dragleave', () => drop.classList.remove('is-drag'));
+  form.addEventListener('drop', (e) => {
+    e.preventDefault();
+    drop.classList.remove('is-drag');
+    handleFile(e.dataTransfer.files[0]);
+  });
+  form.querySelector('#rec-go').addEventListener('click', recognizeNow);
+  form.querySelector('#rec-again').addEventListener('click', () => {
+    previewBox.hidden = true;
+    drop.hidden = false;
+    fileInput.value = '';
+    setStatus('');
+  });
+  form.querySelector('#rec-add-row').addEventListener('click', () => {
+    state.items.push({ time: nowParts().time, kind: 'formula', unit: 'ml', amount: '', date: targetDate, note: '' });
+    paintRows();
+    syncFooter();
+  });
+
+  syncFooter();
+  return modal;
+}
+
 export async function renderFeeding(ctx) {
   const { baby } = ctx;
   const today = todayStr();
@@ -281,6 +521,7 @@ export async function renderFeeding(ctx) {
         <p>每喂完记一下：时间、奶量、母乳还是配方奶。${baby.isBorn ? `现在是 ${esc(baby.ageText)}` : ''}</p>
       </div>
       <div class="page-head__actions">
+        <button class="btn btn--ghost btn--sm" id="recognize-feeding">${icon('camera', 'icon-sm')} 图片识别</button>
         <button class="btn btn--sm" id="add-feeding">${icon('plus', 'icon-sm')} 记一次喂奶</button>
       </div>
     </div>
@@ -310,6 +551,7 @@ export async function renderFeeding(ctx) {
   const add = () => openFeedingForm(ctx);
   el.querySelector('#add-feeding')?.addEventListener('click', add);
   el.querySelector('#add-empty')?.addEventListener('click', add);
+  el.querySelector('#recognize-feeding')?.addEventListener('click', () => openRecognize(ctx, selected === today ? today : selected));
 
   el.querySelectorAll('[data-day]').forEach((b) => {
     b.addEventListener('click', () => {

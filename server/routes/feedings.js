@@ -6,6 +6,7 @@ const { wrap, fail, str, date, intId } = require('../lib/http');
 const D = require('../lib/dates');
 const T = require('../lib/times');
 const F = require('../lib/feedings');
+const V = require('../lib/vision');
 
 const router = express.Router();
 router.use(auth.requireAuth);
@@ -110,6 +111,64 @@ router.delete('/feedings/:id', wrap(async (req, res) => {
   if (!id) return fail(res, 400, '参数错误');
   await q('DELETE FROM feedings WHERE id = ?', [id]);
   res.json({ ok: true });
+}));
+
+// ── 图片识别（喂奶记录截图/照片）──────────────────────────────────
+// 校验 data URL：只接受图片，单张 ≤ 5MB
+function imageDataUrl(value) {
+  const m = /^data:image\/(png|jpe?g|webp);base64,([\w+/=]+)$/.exec(String(value || ''));
+  if (!m) return null;
+  const buf = Buffer.from(m[2], 'base64');
+  if (!buf.length || buf.length > 5 * 1024 * 1024) return null;
+  return String(value);
+}
+
+router.post('/babies/:id/feedings/recognize', wrap(async (req, res) => {
+  const id = intId(req.params.id);
+  const baby = await babyOf(id);
+  if (!baby) return fail(res, 404, '宝宝不存在');
+  const img = imageDataUrl(req.body && req.body.image);
+  if (!img) return fail(res, 400, '请上传一张图片（PNG/JPG/WebP，5MB 以内）');
+  const wantDate = date(req.body && req.body.date);
+  try {
+    const { items } = await V.recognize(img, wantDate || D.todayStr());
+    // 只保留属于目标日期的记录；没带日期的按目标日期算
+    res.json({ items, date: wantDate || D.todayStr() });
+  } catch (err) {
+    fail(res, 502, err.message);
+  }
+}));
+
+// ── 批量添加（库里直接写多条）────────────────────────────────────
+router.post('/babies/:id/feedings/batch', wrap(async (req, res) => {
+  const id = intId(req.params.id);
+  const baby = await babyOf(id);
+  if (!baby) return fail(res, 404, '宝宝不存在');
+  const list = Array.isArray(req.body && req.body.items) ? req.body.items : null;
+  if (!list || !list.length) return fail(res, 400, '没有可添加的记录');
+  if (list.length > 50) return fail(res, 400, '一次最多添加 50 条');
+
+  const today = D.todayStr();
+  const built = [];
+  const errors = [];
+  list.forEach((raw, i) => {
+    const { data, error } = readFeeding(raw, { mode: 'new', baby });
+    if (error) { errors.push(`第 ${i + 1} 条：${error}`); return; }
+    // 页面「今日批量」场景：没给时间就按今天 00:00 起，也不会晚于现在
+    built.push(data);
+  });
+  if (!built.length) return fail(res, 400, errors[0] || '没有有效记录');
+
+  let inserted = 0;
+  for (const data of built) {
+    const cols = Object.keys(data);
+    await q(
+      `INSERT INTO feedings (baby_id, ${cols.join(', ')}) VALUES (?, ${cols.map(() => '?').join(', ')})`,
+      [id, ...cols.map((c) => data[c])],
+    );
+    inserted += 1;
+  }
+  res.status(201).json({ inserted, total: list.length, errors, date: today });
 }));
 
 module.exports = router;

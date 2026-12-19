@@ -17,6 +17,7 @@ const DEFAULT_CONFIG = {
   baseUrl: '',
   apiKey: '',
   model: '',
+  visionModel: '', // 识图（看照片/截图）用的模型；留空=沿用上面的模型
   temperature: 0.4,
   modules: Object.keys(MODULES),
   systemPrompt: '',
@@ -47,6 +48,7 @@ function publicConfig(cfg) {
     hasKey: Boolean(cfg.apiKey),
     keyMask: cfg.apiKey ? `${cfg.apiKey.slice(0, 4)}••••${cfg.apiKey.slice(-4)}` : '',
     model: cfg.model,
+    visionModel: cfg.visionModel || '',
     temperature: cfg.temperature,
     modules: cfg.modules,
     systemPrompt: cfg.systemPrompt,
@@ -67,6 +69,7 @@ router.put('/ai/config', wrap(async (req, res) => {
   if (b.baseUrl !== undefined) cfg.baseUrl = str(b.baseUrl, 200).replace(/\/+$/, '');
   if (b.apiKey) cfg.apiKey = str(b.apiKey, 200); // 空值表示不修改（防误清空）
   if (b.model !== undefined) cfg.model = str(b.model, 100);
+  if (b.visionModel !== undefined) cfg.visionModel = str(b.visionModel, 100);
   if (b.temperature !== undefined) cfg.temperature = Math.max(0, Math.min(2, Number(b.temperature) || 0));
   if (Array.isArray(b.modules)) {
     const picked = b.modules.filter((m) => MODULES[m]);
@@ -130,6 +133,7 @@ function wireMessages(messages) {
 async function completionOnce(cfg, messages, tools, signal) {
   const body = {
     model: cfg.model,
+    visionModel: cfg.visionModel || '',
     temperature: cfg.temperature,
     messages: wireMessages(messages),
   };
@@ -279,3 +283,4 @@ router.post('/ai/chat', (req, res) => {
 });
 
 module.exports = router;
+module.exports.loadConfig = loadConfig;
