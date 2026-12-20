@@ -12,7 +12,7 @@ const SUGGESTIONS = [
 ];
 
 /* ── 设置弹窗 ─────────────────────────────────────────── */
-async function openAiSettings(onSaved) {
+export async function openAiSettings(onSaved) {
   const { config, moduleLabels } = await api.get('/ai/config');
   const modHtml = Object.entries(moduleLabels).map(([key, label]) => `
     <label style="display:flex;align-items:center;gap:8px;padding:9px 12px;border:1px solid var(--line);border-radius:11px;cursor:pointer;font-size:13.5px">

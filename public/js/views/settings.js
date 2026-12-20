@@ -1,6 +1,7 @@
 import { api } from '../api.js';
 import { icon, chip, emptyState, openModal, toast, confirmDialog, field, formValues } from '../ui.js';
 import { esc, fmtDate, fmtNum, fmtDateInput, relativeLabel, todayStr } from '../util.js';
+import { openAiSettings } from './ai.js';
 
 function openBabyForm(ctx, baby = null) {
   const b = baby || {};
@@ -139,6 +140,12 @@ export async function renderSettings(ctx) {
         </div>
 
         <div class="card">
+          <div class="card__head"><div class="card__title">${icon('sparkle')} AI 服务</div></div>
+          <p style="font-size:12.5px;color:var(--muted);margin-bottom:12px">AI 助手和喂奶图片识别用的模型。配置一次，全站共用。</p>
+          <button class="btn btn--soft btn--sm" id="ai-settings-from-settings">${icon('settings', 'icon-sm')} 打开 AI 设置</button>
+        </div>
+
+        <div class="card">
           <div class="card__head"><div class="card__title">${icon('download')} 数据</div></div>
           <p style="font-size:13px;color:var(--muted);margin-bottom:14px">所有数据都在你自己的 MySQL 里。可随时导出备份，也可删除当前宝宝的全部记录。</p>
           <button class="btn btn--ghost btn--block" style="margin-bottom:10px" id="export-data">${icon('download', 'icon-sm')} 导出当前宝宝（JSON）</button>
@@ -154,6 +161,10 @@ export async function renderSettings(ctx) {
         </div>
       </div>
     </div>`;
+
+  el.querySelector('#ai-settings-from-settings')?.addEventListener('click', () => {
+    openAiSettings(() => ctx.reload());
+  });
 
   // 页面显示开关
   el.querySelectorAll('.nav-toggle__row').forEach((row) => {
