@@ -14,9 +14,11 @@ const SYSTEM = [
   '从图片里找出「每一次喂奶」的时间和奶量，并判断是母乳还是配方奶。',
   '严格要求：',
   '1. 只输出 JSON 数组，不要任何解释文字、不要 markdown 代码块标记。',
-  '2. 数组每项：{"time":"HH:mm","amount":数字,"unit":"ml"或"min","kind":"breast"或"formula","note":"可选"}',
+  '2. 数组每项：{"date":"YYYY-MM-DD","time":"HH:mm","amount":数字,"unit":"ml"或"min","kind":"breast"或"formula","note":"可选"}',
   '3. 亲喂（母乳直接吃）记分钟(unit=min)，瓶喂记毫升(unit=ml)且在 note 里可写“瓶喂/挤出来的”。',
-  '4. 图片里如果有日期，只取当天相关的那一天的记录。没有明确日期就按当天理解。',
+  '4. 图片里能看到日期（如“2026年12月18日”“12-18”“12/18”“昨天”）时，把对应日期换算成 YYYY-MM-DD 填到 date；',
+  '   同一天的多条记录 date 相同。图片里有多天的记录时，每一天的条目都保留，各自带自己的 date。',
+  '   图片里没有任何日期线索时，date 填 null（系统会按你指定的默认日期处理）。',
   '5. 看不清数字的条目宁可省略，不要编造奶量；如果只缺时间，time 填 null 并保留该条。',
   '6. 图片里没有任何喂奶记录时，输出 []。',
 ].join('\n');
@@ -75,7 +77,14 @@ function normalizeItems(list, date) {
     // 时间：接受 HH:mm，也接受 2026-12-19 08:30 这种带日期的
     const timeRaw = raw.time == null ? '' : String(raw.time || raw.fed_at || '').trim();
     const m = /(?:(\d{4}-\d{2}-\d{2})[ T])?(\d{1,2}):(\d{2})/.exec(timeRaw);
-    const day = m && m[1] ? m[1] : today;
+    // 日期：单条自己的 date 优先 >> 时间字段里带的日期 >> 默认日期
+    let ownDate = '';
+    const dRaw = raw.date == null ? '' : String(raw.date).trim();
+    const dm = /(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})/.exec(dRaw);
+    if (dm) {
+      ownDate = `${dm[1]}-${String(Number(dm[2])).padStart(2, '0')}-${String(Number(dm[3])).padStart(2, '0')}`;
+    }
+    const day = ownDate && D.isDate(ownDate) ? ownDate : (m && m[1] ? m[1] : today);
     // 没有时间的条目保留，时间留空让用户补；这样“只写了奶量”的图也能用
     const hh = m ? String(Math.min(23, Number(m[2]))).padStart(2, '0') : '';
     const mm = m ? String(Math.min(59, Number(m[3]))).padStart(2, '0') : '';

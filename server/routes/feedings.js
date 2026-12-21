@@ -20,7 +20,7 @@ function babyOf(id) {
  * 读取并校验表单。mode=new 时所有字段都要，mode=patch 时只处理传了的字段。
  * 返回 { data } 或 { error }
  */
-function readFeeding(body, { mode, row, baby }) {
+function readFeeding(body, { mode, row, baby, maxBackDays = 14 }) {
   const b = body || {};
   const out = {};
 
@@ -54,7 +54,7 @@ function readFeeding(body, { mode, row, baby }) {
     }
     const diff = T.minutesBetween(T.nowStr(), when);
     if (diff > 5) return { error: '喂养时间不能晚于现在' };
-    if (diff < -60 * 24 * 14) return { error: '只能补录最近 14 天内的喂奶' };
+    if (diff < -60 * 24 * maxBackDays) return { error: maxBackDays === 14 ? '只能补录最近 14 天内的喂奶' : `只能补录最近 ${maxBackDays} 天内的喂奶` };
     out.fed_at = when;
   } else if (mode === 'new') {
     out.fed_at = T.nowStr();
@@ -129,11 +129,11 @@ router.post('/babies/:id/feedings/recognize', wrap(async (req, res) => {
   if (!baby) return fail(res, 404, '宝宝不存在');
   const img = imageDataUrl(req.body && req.body.image);
   if (!img) return fail(res, 400, '请上传一张图片（PNG/JPG/WebP，5MB 以内）');
-  const wantDate = date(req.body && req.body.date);
+  // date 只是「图片里没写日期时的默认日期」（页面当前看的那天，默认今天）
+  const wantDate = date(req.body && req.body.date) || D.todayStr();
   try {
-    const { items } = await V.recognize(img, wantDate || D.todayStr());
-    // 只保留属于目标日期的记录；没带日期的按目标日期算
-    res.json({ items, date: wantDate || D.todayStr() });
+    const { items } = await V.recognize(img, wantDate);
+    res.json({ items, date: wantDate });
   } catch (err) {
     fail(res, 502, err.message);
   }
@@ -152,7 +152,8 @@ router.post('/babies/:id/feedings/batch', wrap(async (req, res) => {
   const built = [];
   const errors = [];
   list.forEach((raw, i) => {
-    const { data, error } = readFeeding(raw, { mode: 'new', baby });
+    // 批量添加（含图片识别）可以是更早的日期，放宽到 180 天；仍受「不早于出生」「不晚于现在」限制
+    const { data, error } = readFeeding(raw, { mode: 'new', baby, maxBackDays: 180 });
     if (error) { errors.push(`第 ${i + 1} 条：${error}`); return; }
     // 页面「今日批量」场景：没给时间就按今天 00:00 起，也不会晚于现在
     built.push(data);

@@ -294,7 +294,7 @@ async function shrinkImage(file, maxSide = 1600) {
 }
 
 /**
- * 图片识别弹窗：选图 → 识别 → 确认/修改列表 → 批量添加到今天
+ * 图片识别弹窗：选图 → 识别 → 确认/修改列表（日期/时间/奶量）→ 批量添加
  */
 function openRecognize(ctx, date) {
   const targetDate = date || todayStr();
@@ -304,6 +304,7 @@ function openRecognize(ctx, date) {
     <div class="rec-row" data-i="${i}">
       <div class="rec-row__main">
         <div class="rec-row__fields">
+          <label>日期 <input type="date" data-f="date" value="${esc(it.date || targetDate)}" max="${todayStr()}" /></label>
           <label>时间 <input type="time" data-f="time" value="${esc(it.time || '')}" /></label>
           <select data-f="kind">
             <option value="breast" ${it.kind === 'breast' ? 'selected' : ''}>母乳</option>
@@ -321,8 +322,8 @@ function openRecognize(ctx, date) {
     </div>`;
 
   const modal = openModal({
-    title: `图片识别喂奶 ${targetDate === todayStr() ? '（今日）' : `（${fmtDate(targetDate)}）`}`,
-    subtitle: '选一张喂奶记录截图或奶瓶照片，AI 读出时间和奶量，确认后一键批量添加',
+    title: '图片识别喂奶',
+    subtitle: '选一张喂奶记录截图或奶瓶照片，AI 读出日期、时间和奶量，确认后一键批量添加',
     body: `
       <div class="rec-upload">
         <input type="file" id="rec-file" accept="image/png,image/jpeg,image/webp" hidden />
@@ -343,7 +344,7 @@ function openRecognize(ctx, date) {
       <div class="rec-result" id="rec-result" hidden>
         <div class="rec-result__head">
           <b>识别结果</b>
-          <span>确认或修改后，点下面的按钮一次性记到${targetDate === todayStr() ? '今天' : fmtDate(targetDate)}</span>
+          <span>每条都能改日期/时间/奶量，确认后点下面的按钮批量记下来</span>
         </div>
         <div id="rec-rows"></div>
         <button type="button" class="btn btn--ghost btn--sm" id="rec-add-row">${icon('plus', 'icon-sm')} 手动加一条</button>
@@ -424,7 +425,7 @@ function openRecognize(ctx, date) {
       batchBtn.type = 'button';
       batchBtn.className = 'btn';
       batchBtn.id = 'rec-batch';
-      batchBtn.textContent = '批量添加到今天';
+      batchBtn.textContent = '批量添加';
       batchBtn.disabled = true;
       batchBtn.addEventListener('click', batchAdd);
       foot.appendChild(batchBtn);
@@ -442,8 +443,8 @@ function openRecognize(ctx, date) {
       state.items = (r.items || []).map((it) => ({
         ...it,
         time: it.time || '',
-        // 识别出来的时间按目标日期补全
-        date: targetDate,
+        // 图片里写的是哪天就记哪天；识别不出日期才用当前页的日期兜底
+        date: it.date || targetDate,
       }));
       paintRows();
       setStatus(state.items.length ? `识别出 ${state.items.length} 条，检查一下再添加` : '没识别出喂奶记录，换个更清楚的图，或手动加一条', state.items.length ? '' : 'warn');
@@ -457,17 +458,25 @@ function openRecognize(ctx, date) {
 
   async function batchAdd() {
     if (!state.items.length) return;
-    const missing = state.items.findIndex((it) => !/^\d{2}:\d{2}$/.test(String(it.time || '')));
-    if (missing >= 0) {
-      setStatus(`第 ${missing + 1} 条还没填时间，补一下再添加`, 'error');
-      form.querySelectorAll('.rec-row')[missing]?.querySelector('[data-f="time"]')?.focus();
-      return;
+    const rows = form.querySelectorAll('.rec-row');
+    for (let i = 0; i < state.items.length; i += 1) {
+      const it = state.items[i];
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(it.date || ''))) {
+        setStatus(`第 ${i + 1} 条还没填日期，补一下再添加`, 'error');
+        rows[i]?.querySelector('[data-f="date"]')?.focus();
+        return;
+      }
+      if (!/^\d{2}:\d{2}$/.test(String(it.time || ''))) {
+        setStatus(`第 ${i + 1} 条还没填时间，补一下再添加`, 'error');
+        rows[i]?.querySelector('[data-f="time"]')?.focus();
+        return;
+      }
     }
     const items = state.items.map((it) => ({
       kind: it.kind,
       unit: it.unit,
       amount: it.amount,
-      fed_at: `${targetDate} ${it.time}`,
+      fed_at: `${it.date} ${it.time}`,
       note: it.note || '',
     }));
     try {
@@ -496,7 +505,7 @@ function openRecognize(ctx, date) {
     setStatus('');
   });
   form.querySelector('#rec-add-row').addEventListener('click', () => {
-    state.items.push({ time: nowParts().time, kind: 'formula', unit: 'ml', amount: '', date: targetDate, note: '' });
+    state.items.push({ date: targetDate, time: nowParts().time, kind: 'formula', unit: 'ml', amount: '', note: '' });
     paintRows();
     syncFooter();
   });
