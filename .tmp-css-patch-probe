@@ -1,0 +1,9 @@
+.feed-daypick input[type="date"] {
+  padding: 6px 10px; border: 1px solid var(--line); border-radius: var(--radius-sm);
+  background: #fff; font-size: 13.5px; font-variant-numeric: tabular-nums;
+}
+.feed-card .card__head { flex-wrap: wrap; }
+@media (max-width: 640px) {
+  .feed-daypick { order: 3; width: 100%; }
+  .feed-daypick input[type="date"] { width: 100%; }
+}
