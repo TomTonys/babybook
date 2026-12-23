@@ -238,6 +238,24 @@ function weekBars(week, weekTotal, selected) {
   </div>`;
 }
 
+/** 「某天 的记录」卡片：切日期时原地重绘这一块，上面不动 */
+function dayCardHtml(view, today) {
+  const selected = view.day.date;
+  return `
+    <div class="card__head">
+      <div class="card__title">${icon('bottle')} ${selected === today ? '今天' : fmtDate(selected)} 的记录</div>
+      <div class="feed-daypick">
+        <input type="date" id="feed-day-pick" value="${esc(selected)}" max="${today}" aria-label="选择日期" />
+      </div>
+      <div class="feed-daynav">
+        <button class="btn btn--ghost btn--sm" data-day="-1">‹ 前一天</button>
+        ${selected !== today ? '<a class="btn btn--ghost btn--sm" href="#/feeding">回到今天</a>' : ''}
+        <button class="btn btn--ghost btn--sm" data-day="1" ${selected >= today ? 'disabled' : ''}>后一天 ›</button>
+      </div>
+    </div>
+    ${listHtml(view.day.items)}`;
+}
+
 /* ── 列表 ────────────────────────────────────────────── */
 function listHtml(items) {
   if (!items.length) {
@@ -549,54 +567,70 @@ export async function renderFeeding(ctx) {
       ${weekBars(view.week, view.weekTotal, selected)}
     </div>
 
-    <div class="card">
-      <div class="card__head">
-        <div class="card__title">${icon('bottle')} ${selected === today ? '今天' : fmtDate(selected)} 的记录</div>
-        <div class="feed-daypick">
-          <input type="date" id="feed-day-pick" value="${esc(selected)}" max="${today}" aria-label="选择日期" />
-        </div>
-        <div class="feed-daynav">
-          <button class="btn btn--ghost btn--sm" data-day="-1">‹ 前一天</button>
-          ${selected !== today ? '<a class="btn btn--ghost btn--sm" href="#/feeding">回到今天</a>' : ''}
-          <button class="btn btn--ghost btn--sm" data-day="1" ${selected >= today ? 'disabled' : ''}>后一天 ›</button>
-        </div>
-      </div>
-      ${listHtml(view.day.items)}
-    </div>`;
+    <div class="card card--day">${dayCardHtml(view, today)}</div>`;
 
   const add = () => openFeedingForm(ctx);
   el.querySelector('#add-feeding')?.addEventListener('click', add);
-  el.querySelector('#add-empty')?.addEventListener('click', add);
   el.querySelector('#recognize-feeding')?.addEventListener('click', () => openRecognize(ctx, selected === today ? today : selected));
 
-  el.querySelectorAll('[data-day]').forEach((b) => {
-    b.addEventListener('click', () => {
-      const d = new Date(`${selected}T00:00:00Z`);
-      d.setUTCDate(d.getUTCDate() + Number(b.dataset.day));
-      const target = d.toISOString().slice(0, 10);
-      location.hash = target === today ? '#/feeding' : `#/feeding?date=${target}`;
-    });
-  });
+  // ── 明细卡片原地刷新：切日期只换这一个卡片，上面的概览/柱状图不动 ──
+  let cur = view;
+  const dayCard = el.querySelector('.card--day');
 
-  el.querySelector('#feed-day-pick')?.addEventListener('change', (e) => {
-    const picked = e.target.value;
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(picked) || picked > today) {
-      e.target.value = selected;
-      return;
+  function bindDay() {
+    el.querySelector('#add-empty')?.addEventListener('click', add);
+    el.querySelectorAll('[data-day]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const d = new Date(`${cur.day.date}T00:00:00Z`);
+        d.setUTCDate(d.getUTCDate() + Number(b.dataset.day));
+        const target = d.toISOString().slice(0, 10);
+        if (target > today) return;
+        switchDay(target);
+      });
+    });
+
+    el.querySelector('#feed-day-pick')?.addEventListener('change', (e) => {
+      const picked = e.target.value;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(picked) || picked > today) {
+        e.target.value = cur.day.date;
+        return;
+      }
+      switchDay(picked);
+    });
+
+    el.querySelectorAll('.feed-item').forEach((node) => {
+      const r = cur.day.items.find((x) => x.id === Number(node.dataset.id));
+      node.querySelector('[data-action="edit"]')?.addEventListener('click', () => openFeedingForm(ctx, r));
+      node.querySelector('[data-action="del"]')?.addEventListener('click', async () => {
+        if (!(await confirmDialog(`删除 ${r.date} ${r.time} 这条喂奶记录？`, { confirmText: '删除' }))) return;
+        await api.del(`/feedings/${r.id}`);
+        toast('已删除');
+        // 删完只刷新当前卡片；卡片里没有记录时也要能把空状态按钮绑上
+        ctx.reload();
+      });
+    });
+  }
+
+  async function switchDay(date) {
+    if (date === cur.day.date) return;
+    // 先把地址栏同步了，刷新/前进后退不会丢当前日期
+    try {
+      history.replaceState(null, '', date === today ? '#/feeding' : `#/feeding?date=${date}`);
+    } catch { /* 忽略 */ }
+    dayCard.classList.add('is-loading');
+    try {
+      const next = await api.get(`/babies/${baby.id}/feedings${date !== today ? `?date=${date}` : ''}`);
+      cur = next;
+      dayCard.innerHTML = dayCardHtml(next, today);
+      bindDay();
+    } catch (err) {
+      toast(err.message || '加载失败', 'error');
+    } finally {
+      dayCard.classList.remove('is-loading');
     }
-    location.hash = picked === today ? '#/feeding' : `#/feeding?date=${picked}`;
-  });
+  }
 
-  el.querySelectorAll('.feed-item').forEach((node) => {
-    const r = view.day.items.find((x) => x.id === Number(node.dataset.id));
-    node.querySelector('[data-action="edit"]')?.addEventListener('click', () => openFeedingForm(ctx, r));
-    node.querySelector('[data-action="del"]')?.addEventListener('click', async () => {
-      if (!(await confirmDialog(`删除 ${r.date} ${r.time} 这条喂奶记录？`, { confirmText: '删除' }))) return;
-      await api.del(`/feedings/${r.id}`);
-      toast('已删除');
-      ctx.reload();
-    });
-  });
+  bindDay();
 
   // 从概览页「记一次喂奶」跳过来：#/feeding?add=1
   if (ctx.query.get('add')) setTimeout(add, 60);
