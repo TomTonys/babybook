@@ -226,7 +226,7 @@ function weekBars(week, weekTotal, selected) {
     ${week.map((d) => {
       const label = `${Number(d.date.slice(5, 7))}/${Number(d.date.slice(8, 10))}`;
       const h = Math.round((d.sessions / max) * 100);
-      return `<a class="feed-week__col ${d.date === selected ? 'is-active' : ''} ${d.sessions ? '' : 'is-empty'}" href="#/feeding?date=${d.date}" title="${esc(fmtDate(d.date))}：${d.sessions} 次，${fmtNum(d.ml)} ml">
+      return `<a class="feed-week__col ${d.date === selected ? 'is-active' : ''} ${d.sessions ? '' : 'is-empty'}" href="#/feeding?date=${d.date}" data-jump="${d.date}" title="${esc(fmtDate(d.date))}：${d.sessions} 次，${fmtNum(d.ml)} ml">
         <span class="feed-week__n">${d.sessions || ''}</span>
         <span class="feed-week__bar"><i style="height:${d.sessions ? Math.max(8, h) : 2}%"></i></span>
         <span class="feed-week__d">${esc(label)}</span>
@@ -249,7 +249,7 @@ function dayCardHtml(view, today) {
       </div>
       <div class="feed-daynav">
         <button class="btn btn--ghost btn--sm" data-day="-1">‹ 前一天</button>
-        ${selected !== today ? '<a class="btn btn--ghost btn--sm" href="#/feeding">回到今天</a>' : ''}
+        ${selected !== today ? '<button class="btn btn--ghost btn--sm" data-jump-today>回到今天</button>' : ''}
         <button class="btn btn--ghost btn--sm" data-day="1" ${selected >= today ? 'disabled' : ''}>后一天 ›</button>
       </div>
     </div>
@@ -559,7 +559,7 @@ export async function renderFeeding(ctx) {
 
     <div class="card feed-card">${todayCard(view)}</div>
 
-    <div class="card">
+    <div class="card card--week">
       <div class="card__head">
         <div class="card__title">${icon('chart')} 近 7 天</div>
         <div class="card__hint">点柱子跳到那天</div>
@@ -573,12 +573,20 @@ export async function renderFeeding(ctx) {
   el.querySelector('#add-feeding')?.addEventListener('click', add);
   el.querySelector('#recognize-feeding')?.addEventListener('click', () => openRecognize(ctx, selected === today ? today : selected));
 
-  // ── 明细卡片原地刷新：切日期只换这一个卡片，上面的概览/柱状图不动 ──
+  // ── 明细卡片原地刷新：切日期只换当天卡片 + 柱状图高亮，上面的概览不动 ──
   let cur = view;
   const dayCard = el.querySelector('.card--day');
+  const weekCard = el.querySelector('.card--week');
 
   function bindDay() {
+    el.querySelectorAll('[data-jump]').forEach((a) => {
+      a.addEventListener('click', (e) => {
+        e.preventDefault();
+        switchDay(a.dataset.jump);
+      });
+    });
     el.querySelector('#add-empty')?.addEventListener('click', add);
+    el.querySelector('[data-jump-today]')?.addEventListener('click', () => switchDay(today));
     el.querySelectorAll('[data-day]').forEach((b) => {
       b.addEventListener('click', () => {
         const d = new Date(`${cur.day.date}T00:00:00Z`);
@@ -622,6 +630,10 @@ export async function renderFeeding(ctx) {
       const next = await api.get(`/babies/${baby.id}/feedings${date !== today ? `?date=${date}` : ''}`);
       cur = next;
       dayCard.innerHTML = dayCardHtml(next, today);
+      // 柱状图只换高亮那一格（不整卡重绘，避免柱动画/闪烁）
+      weekCard.querySelectorAll('[data-jump]').forEach((a) => {
+        a.classList.toggle('is-active', a.dataset.jump === next.day.date);
+      });
       bindDay();
     } catch (err) {
       toast(err.message || '加载失败', 'error');
