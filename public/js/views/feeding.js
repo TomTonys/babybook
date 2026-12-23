@@ -384,9 +384,13 @@ function openRecognize(ctx, date) {
           }
         });
       });
-      row.querySelector('[data-del]').addEventListener('click', () => {
-        state.items.splice(Number(row.dataset.del), 1);
-        paintRows();
+      row.querySelector('[data-del]').addEventListener('click', (e) => {
+        // data-del 在按钮上，不在行上；以前取 row.dataset.del 拿到 undefined→NaN→0，总删第一条
+        const idx = Number(e.currentTarget.dataset.del);
+        if (Number.isInteger(idx) && idx >= 0 && idx < state.items.length) {
+          state.items.splice(idx, 1);
+          paintRows();
+        }
       });
     });
   }
