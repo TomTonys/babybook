@@ -599,7 +599,7 @@ export async function renderFeeding(ctx) {
   });
 
   // 从概览页「记一次喂奶」跳过来：#/feeding?add=1
-  if (ctx.query.get('add')) openFeedingForm(ctx);
+  if (ctx.query.get('add')) setTimeout(add, 60);
 
   return el;
 }
