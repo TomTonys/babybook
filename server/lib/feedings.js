@@ -93,17 +93,23 @@ async function loadRows(babyId, fromDate, toDate) {
   return rows.map((r) => ({ ...r, amount: Number(r.amount) || 0 }));
 }
 
-/** 某天：列表、当天统计、距离上次（当天/昨天最后一条）多久、最近 7 天每天的次数与总量 */
+/**
+ * 某天：列表、当天统计、距离上次（当天/昨天最后一条）多久、最近 7 天每天的次数与总量。
+ * 近 7 天固定以「今天」为终点（today-6 ~ today），不随选中日期变化；
+ * 若选中的日期在近 7 天之外（补看更早的日子），列表照常查那天，图表仍是最近的 7 天。
+ */
 async function dayView(babyId, date, today = todayStr()) {
-  // 往前多取 7 天用于近 7 天统计，再往前一天用于「距上次」
-  const from = addDays(date, -8);
-  const rows = await loadRows(babyId, from, date);
+  const weekStart = addDays(today, -6);
+  // 取数范围 = 近 7 天 ∪ 选中日及其前一天（「距上次」要看前一天最后一条）
+  const from = date < weekStart ? addDays(date, -1) : addDays(today, -7);
+  const to = date > today ? date : today;
+  const rows = await loadRows(babyId, from, to);
 
   const day = buildDay(rows, date, today);
 
   const week = [];
   for (let i = 6; i >= 0; i -= 1) {
-    const d = addDays(date, -i);
+    const d = addDays(today, -i);
     const items = rows.filter((r) => T.sliceDate(r.fed_at) === d);
     week.push({
       date: d,
@@ -114,7 +120,13 @@ async function dayView(babyId, date, today = todayStr()) {
       formula: items.filter((r) => r.kind === 'formula').length,
     });
   }
-  const weekTotal = summarize(rows.filter((r) => T.sliceDate(r.fed_at) >= week[0].date));
+  const weekEnd = addDays(today, 1);
+  const weekTotal = summarize(
+    rows.filter((r) => {
+      const d = T.sliceDate(r.fed_at);
+      return d >= week[0].date && d < weekEnd;
+    }),
+  );
 
   // 上次喂奶：当天（或更早）最后一条，且不晚于此刻
   let last = null;
