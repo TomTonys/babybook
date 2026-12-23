@@ -577,6 +577,7 @@ export async function renderFeeding(ctx) {
   let cur = view;
   const dayCard = el.querySelector('.card--day');
   const weekCard = el.querySelector('.card--week');
+  let switchSeq = 0; // 连点时只认最后一次，前一次返回的旧数据丢弃
 
   function bindDay() {
     el.querySelectorAll('[data-jump]').forEach((a) => {
@@ -621,6 +622,7 @@ export async function renderFeeding(ctx) {
 
   async function switchDay(date) {
     if (date === cur.day.date) return;
+    const seq = ++switchSeq;
     // 先把地址栏同步了，刷新/前进后退不会丢当前日期
     try {
       history.replaceState(null, '', date === today ? '#/feeding' : `#/feeding?date=${date}`);
@@ -628,6 +630,7 @@ export async function renderFeeding(ctx) {
     dayCard.classList.add('is-loading');
     try {
       const next = await api.get(`/babies/${baby.id}/feedings${date !== today ? `?date=${date}` : ''}`);
+      if (seq !== switchSeq) return; // 期间又点了别的日期，这次结果作废
       cur = next;
       dayCard.innerHTML = dayCardHtml(next, today);
       // 柱状图只换高亮那一格（不整卡重绘，避免柱动画/闪烁）
@@ -636,9 +639,10 @@ export async function renderFeeding(ctx) {
       });
       bindDay();
     } catch (err) {
+      if (seq !== switchSeq) return;
       toast(err.message || '加载失败', 'error');
     } finally {
-      dayCard.classList.remove('is-loading');
+      if (seq === switchSeq) dayCard.classList.remove('is-loading');
     }
   }
 
