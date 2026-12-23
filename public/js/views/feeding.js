@@ -297,7 +297,6 @@ async function shrinkImage(file, maxSide = 1600) {
  * 图片识别弹窗：选图 → 识别 → 确认/修改列表（日期/时间/奶量）→ 批量添加
  */
 function openRecognize(ctx, date) {
-  const today = todayStr();
   const targetDate = date || todayStr();
   const state = { image: null, preview: '', items: [], busy: false };
 
@@ -329,156 +328,158 @@ function openRecognize(ctx, date) {
       <div class="rec-upload">
         <input type="file" id="rec-file" accept="image/png,image/jpeg,image/webp" hidden />
         <label class="rec-drop" id="rec-drop" for="rec-file">
-          <div class="rec-drop__icon">${icon('camera')}</div>
-          <b>点这里选图，或把图片拖进来</b>
-          <span>截图 / 照片都行，最大 10MB</span>
+          <div class="rec-drop__icon">${icon('camera', 'icon-lg')}</div>
+          <b>点这里选图片，或把图片拖进来</b>
+          <span>截图、手写记录、奶瓶刻度都行</span>
         </label>
         <div class="rec-preview" id="rec-preview" hidden>
-          <img id="rec-img" alt="" />
+          <img id="rec-preview-img" alt="" />
           <div class="rec-preview__side">
-            <button type="button" class="btn btn--sm" id="rec-go">${icon('sparkles', 'icon-sm')} 开始识别</button>
-            <button type="button" class="btn btn--ghost btn--sm" id="rec-rechoose">换一张</button>
+            <button type="button" class="btn btn--soft btn--sm" id="rec-go">${icon('sparkle', 'icon-sm')} 开始识别</button>
+            <button type="button" class="btn btn--ghost btn--sm" id="rec-again">换一张图</button>
           </div>
         </div>
         <div class="rec-status" id="rec-status"></div>
-        <div class="rec-result" id="rec-result" hidden>
-          <div class="rec-result__head">
-            <b>识别结果</b>
-            <span id="rec-count"></span>
-          </div>
-          <div id="rec-rows"></div>
-          <button type="button" class="btn btn--ghost btn--sm" id="rec-add-row">${icon('plus', 'icon-sm')} 再加一条</button>
-          <div class="rec-empty" id="rec-empty-note" hidden>没认出记录，可以自己加一条，或换张更清楚的图</div>
+      </div>
+      <div class="rec-result" id="rec-result" hidden>
+        <div class="rec-result__head">
+          <b>识别结果</b>
+          <span>每条都能改日期/时间/奶量，确认后点下面的按钮批量记下来</span>
         </div>
+        <div id="rec-rows"></div>
+        <button type="button" class="btn btn--ghost btn--sm" id="rec-add-row">${icon('plus', 'icon-sm')} 手动加一条</button>
       </div>`,
-    footer: `
-      <div class="rec-foot__hint">识别后先核对，确认再添加</div>
-      <div class="rec-foot__actions">
-        <button type="button" class="btn btn--ghost" data-action="cancel">取消</button>
-        <button type="button" class="btn rec-foot__submit" id="rec-submit" disabled>批量添加</button>
-      </div>`,
+    hideSubmit: true,
+    confirmText: '',
   });
 
-  const { form, footer, close } = modal;
+  const { form } = modal;
   const fileInput = form.querySelector('#rec-file');
   const drop = form.querySelector('#rec-drop');
   const previewBox = form.querySelector('#rec-preview');
-  const previewImg = form.querySelector('#rec-img');
+  const previewImg = form.querySelector('#rec-preview-img');
   const statusEl = form.querySelector('#rec-status');
   const resultBox = form.querySelector('#rec-result');
-  const rowsBox = form.querySelector('#rec-rows');
-  const countEl = form.querySelector('#rec-count');
-  const emptyNote = form.querySelector('#rec-empty-note');
-  const submitBtn = form.querySelector('#rec-submit');
+  const rowsEl = form.querySelector('#rec-rows');
 
   function setStatus(text, tone = '') {
-    statusEl.textContent = text;
-    statusEl.className = `rec-status${tone ? ` rec-status--${tone}` : ''}`;
-  }
-
-  function syncFooter() {
-    const n = state.items.length;
-    submitBtn.disabled = state.busy || !n;
-    countEl.textContent = n ? `共 ${n} 条` : '';
-    emptyNote.hidden = !(resultBox.hidden === false && n === 0);
+    statusEl.textContent = text || '';
+    statusEl.className = `rec-status ${tone ? `rec-status--${tone}` : ''}`;
   }
 
   function paintRows() {
-    rowsBox.innerHTML = state.items.map(rowHtml).join('');
-    rowsBox.querySelectorAll('.rec-row').forEach((row) => {
-      const idx = Number(row.dataset.i);
-      const item = state.items[idx];
-      if (!item) return;
-      row.querySelectorAll('[data-f]').forEach((c) => {
-        c.addEventListener('input', () => {
-          const k = c.dataset.f;
-          if (k === 'amount') item.amount = c.value === '' ? '' : Number(c.value);
-          else item[k] = c.value;
+    rowsEl.innerHTML = state.items.length
+      ? state.items.map(rowHtml).join('')
+      : '<div class="rec-empty">没识别出记录，可以手动加一条，或换张更清晰的图。</div>';
+    resultBox.hidden = !state.items.length;
+    form.querySelectorAll('.rec-row').forEach((row) => {
+      const it = state.items[Number(row.dataset.i)];
+      row.querySelectorAll('[data-f]').forEach((input) => {
+        input.addEventListener('input', () => {
+          it[input.dataset.f] = input.dataset.f === 'amount' ? Number(input.value) || 0 : input.value;
+          if (input.dataset.f === 'unit') {
+            // 换单位时奶量上限跟着变
+            const amt = row.querySelector('[data-f="amount"]');
+            amt.max = it.unit === 'min' ? 240 : 500;
+          }
         });
       });
       row.querySelector('[data-del]').addEventListener('click', (e) => {
         // data-del 在按钮上，不在行上；以前取 row.dataset.del 拿到 undefined→NaN→0，总删第一条
-        const idx2 = Number(e.currentTarget.dataset.del);
-        if (Number.isInteger(idx2) && idx2 >= 0 && idx2 < state.items.length) {
-          state.items.splice(idx2, 1);
+        const idx = Number(e.currentTarget.dataset.del);
+        if (Number.isInteger(idx) && idx >= 0 && idx < state.items.length) {
+          state.items.splice(idx, 1);
           paintRows();
-          syncFooter();
         }
       });
     });
   }
 
+  async function handleFile(file) {
+    if (!file) return;
+    if (!/^image\//.test(file.type)) { toast('请选择图片文件', 'error'); return; }
+    setStatus('处理图片…');
+    try {
+      state.image = await shrinkImage(file);
+      state.preview = state.image;
+      previewImg.src = state.image;
+      previewBox.hidden = false;
+      drop.hidden = true;
+      setStatus('图片已就绪，点「开始识别」');
+      syncFooter();
+    } catch (err) {
+      setStatus(err.message, 'error');
+    }
+  }
+
+  function syncFooter() {
+    const foot = form.querySelector('.modal__foot');
+    if (!foot) return;
+    foot.classList.add('rec-foot-wrap');
+    let hint = foot.querySelector('#rec-hint');
+    let batchBtn = foot.querySelector('#rec-batch');
+    if (!hint) {
+      hint = document.createElement('span');
+      hint.className = 'rec-foot__hint';
+      hint.id = 'rec-hint';
+      foot.insertBefore(hint, foot.firstChild);
+    }
+    if (!batchBtn) {
+      batchBtn = document.createElement('button');
+      batchBtn.type = 'button';
+      batchBtn.className = 'btn';
+      batchBtn.id = 'rec-batch';
+      batchBtn.textContent = '批量添加';
+      batchBtn.disabled = true;
+      batchBtn.addEventListener('click', batchAdd);
+      foot.appendChild(batchBtn);
+    }
+    batchBtn.disabled = !state.items.length;
+    hint.textContent = state.items.length ? `共 ${state.items.length} 条` : '';
+  }
+
   async function recognizeNow() {
     if (!state.image || state.busy) return;
     state.busy = true;
-    syncFooter();
-    setStatus('正在识别…');
+    setStatus('AI 正在识别图片…');
     try {
       const r = await api.post(`/babies/${ctx.baby.id}/feedings/recognize`, { image: state.image, date: targetDate });
-      const raw = Array.isArray(r.items) ? r.items : [];
-      state.items = raw.map((it) => {
-        const timeStr = String(it.time || '').slice(0, 5);
-        let dt = String(it.date || '').slice(0, 10);
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(dt)) {
-          const td = /(\d{4}-\d{2}-\d{2})/.exec(String(it.time || ''));
-          dt = td ? td[1] : targetDate;
-        }
-        if (dt > todayStr()) dt = targetDate;
-        return {
-          date: dt,
-          time: timeStr,
-          kind: it.kind === 'breast' ? 'breast' : 'formula',
-          unit: it.unit === 'min' ? 'min' : 'ml',
-          amount: it.amount ?? '',
-          note: it.note || '',
-        };
-      });
-      resultBox.hidden = false;
+      state.items = (r.items || []).map((it) => ({
+        ...it,
+        time: it.time || '',
+        // 图片里写的是哪天就记哪天；识别不出日期才用当前页的日期兜底
+        date: it.date || targetDate,
+      }));
       paintRows();
-      if (state.items.length) setStatus(`识别到 ${state.items.length} 条，核对后点「批量添加」`, 'ok');
-      else setStatus('没认出喂奶记录，可以手动加一条', 'warn');
+      setStatus(state.items.length ? `识别出 ${state.items.length} 条，检查一下再添加` : '没识别出喂奶记录，换个更清楚的图，或手动加一条', state.items.length ? '' : 'warn');
     } catch (err) {
       setStatus(err.message || '识别失败', 'error');
-    }
-    state.busy = false;
-    syncFooter();
-  }
-
-  async function handleFile(file) {
-    if (!file) return;
-    if (!file.type || !file.type.startsWith('image/')) {
-      setStatus('只支持图片文件', 'error');
-      return;
-    }
-    if (file.size > 10 * 1024 * 1024) {
-      setStatus('图片太大，选 10MB 以内的', 'error');
-      return;
-    }
-    state.items = [];
-    resultBox.hidden = true;
-    syncFooter();
-    try {
-      setStatus('正在压缩图片…');
-      state.image = await shrinkImage(file);
-      state.preview = state.image;
-      previewImg.src = state.preview;
-      previewBox.hidden = false;
-      drop.hidden = true;
-      setStatus('图片准备好了，点「开始识别」');
-    } catch (err) {
-      setStatus(err.message || '图片处理失败', 'error');
+    } finally {
+      state.busy = false;
+      syncFooter();
     }
   }
 
-  submitBtn.addEventListener('click', async () => {
-    if (state.busy || !state.items.length) return;
-    state.busy = true;
-    syncFooter();
-    setStatus('正在添加…');
+  async function batchAdd() {
+    if (!state.items.length) return;
+    const rows = form.querySelectorAll('.rec-row');
+    for (let i = 0; i < state.items.length; i += 1) {
+      const it = state.items[i];
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(it.date || ''))) {
+        setStatus(`第 ${i + 1} 条还没填日期，补一下再添加`, 'error');
+        rows[i]?.querySelector('[data-f="date"]')?.focus();
+        return;
+      }
+      if (!/^\d{2}:\d{2}$/.test(String(it.time || ''))) {
+        setStatus(`第 ${i + 1} 条还没填时间，补一下再添加`, 'error');
+        rows[i]?.querySelector('[data-f="time"]')?.focus();
+        return;
+      }
+    }
     const items = state.items.map((it) => ({
       kind: it.kind,
       unit: it.unit,
-      amount: it.amount === '' ? 0 : Number(it.amount),
+      amount: it.amount,
       fed_at: `${it.date} ${it.time}`,
       note: it.note || '',
     }));
@@ -489,10 +490,8 @@ function openRecognize(ctx, date) {
       toast(`已添加 ${r.inserted} 条喂奶记录`, 'ok');
     } catch (err) {
       setStatus(err.message || '添加失败', 'error');
-      state.busy = false;
-      syncFooter();
     }
-  });
+  }
 
   fileInput.addEventListener('change', (e) => handleFile(e.target.files[0]));
   form.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('is-drag'); });
@@ -503,16 +502,14 @@ function openRecognize(ctx, date) {
     handleFile(e.dataTransfer.files[0]);
   });
   form.querySelector('#rec-go').addEventListener('click', recognizeNow);
-  form.querySelector('#rec-rechoose').addEventListener('click', () => {
+  form.querySelector('#rec-again').addEventListener('click', () => {
     previewBox.hidden = true;
     drop.hidden = false;
     fileInput.value = '';
-    state.image = null;
     setStatus('');
   });
   form.querySelector('#rec-add-row').addEventListener('click', () => {
     state.items.push({ date: targetDate, time: nowParts().time, kind: 'formula', unit: 'ml', amount: '', note: '' });
-    resultBox.hidden = false;
     paintRows();
     syncFooter();
   });
