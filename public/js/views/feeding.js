@@ -226,9 +226,11 @@ function weekBars(week, weekTotal, selected) {
     ${week.map((d) => {
       const label = `${Number(d.date.slice(5, 7))}/${Number(d.date.slice(8, 10))}`;
       const h = Math.round((d.sessions / max) * 100);
+      // 柱内显示当天总量（瓶喂毫升 + 亲喂分钟），纯数字不带单位
+      const total = (Number(d.ml) || 0) + (Number(d.minutes) || 0);
       return `<a class="feed-week__col ${d.date === selected ? 'is-active' : ''} ${d.sessions ? '' : 'is-empty'}" href="#/feeding?date=${d.date}" data-jump="${d.date}" title="${esc(fmtDate(d.date))}：${d.sessions} 次，${fmtNum(d.ml)} ml">
         <span class="feed-week__n">${d.sessions || ''}</span>
-        <span class="feed-week__bar"><i style="height:${d.sessions ? Math.max(8, h) : 2}%"></i></span>
+        <span class="feed-week__bar"><i style="height:${d.sessions ? Math.max(8, h) : 2}%"></i>${total ? `<span class="feed-week__fill">${fmtNum(total)}</span>` : ''}</span>
         <span class="feed-week__d">${esc(label)}</span>
       </a>`;
     }).join('')}
