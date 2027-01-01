@@ -60,8 +60,10 @@ function summarize(rows) {
 function buildDay(rows, date, today) {
   const items = rows.filter((r) => T.sliceDate(r.fed_at) === date);
   items.sort((a, b) => (a.fed_at < b.fed_at ? 1 : a.fed_at > b.fed_at ? -1 : b.id - a.id));
-  // 每条的「距上次」
-  const asc = [...items].sort((a, b) => (a.fed_at < b.fed_at ? -1 : a.fed_at > b.fed_at ? 1 : a.id - b.id));
+  // 每条的「距上次」：按 fed_at 升序，跨天连着算；当天第一条要跟前面一天（或更早）的最后一条比
+  const asc = rows
+    .filter((r) => r.fed_at <= `${date} 23:59:59`)
+    .sort((a, b) => (a.fed_at < b.fed_at ? -1 : a.fed_at > b.fed_at ? 1 : a.id - b.id));
   const gapOf = new Map();
   for (let i = 1; i < asc.length; i += 1) {
     gapOf.set(asc[i].id, T.minutesBetween(asc[i - 1].fed_at, asc[i].fed_at));
